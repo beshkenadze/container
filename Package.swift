@@ -23,7 +23,7 @@ import PackageDescription
 let releaseVersion = ProcessInfo.processInfo.environment["RELEASE_VERSION"] ?? "0.0.0"
 let gitCommit = ProcessInfo.processInfo.environment["GIT_COMMIT"] ?? "unspecified"
 let builderShimVersion = "0.13.3"
-let scVersion = "0.54.0"
+let scVersion = "0.60.1"
 
 let package = Package(
     name: "container",
@@ -56,7 +56,7 @@ let package = Package(
         .library(name: "ContainerCluster", targets: ["ContainerCluster"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/beshkenadze/containerization.git", revision: "5a37e406b06788329cf8e780b447e24546b01b4e"),
+        .package(url: "https://github.com/beshkenadze/containerization.git", revision: "34b085e4a5e268d2607f6169373497447560bcd4"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.7.0"),
         .package(url: "https://github.com/apple/swift-collections.git", from: "1.2.0"),
         .package(url: "https://github.com/apple/swift-configuration", from: "1.0.0"),
@@ -177,6 +177,7 @@ let package = Package(
                 "ContainerAPIClient",
                 "ContainerCommands",
                 "ContainerResource",
+                .product(name: "SystemPackage", package: "swift-system"),
             ]
         ),
         .testTarget(
@@ -515,6 +516,13 @@ let package = Package(
                 "DNSServer",
             ]
         ),
+        .testTarget(
+            name: "ContainerNetworkVmnetServerTests",
+            dependencies: [
+                .product(name: "ContainerizationExtras", package: "containerization"),
+                "ContainerNetworkVmnetServer",
+            ]
+        ),
         .target(
             name: "ContainerNetworkVmnetServer",
             dependencies: [
@@ -595,6 +603,8 @@ let package = Package(
             dependencies: [
                 .product(name: "Containerization", package: "containerization"),
                 .product(name: "ContainerizationExtras", package: "containerization"),
+                .product(name: "ContainerizationEXT4", package: "containerization"),
+                .product(name: "SystemPackage", package: "swift-system"),
                 "ContainerAPIService",
                 "ContainerResource",
             ]

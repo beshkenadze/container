@@ -39,7 +39,7 @@ struct VolumeCreateReservationTests {
             pluginDirectories: [],
             pluginFactories: []
         )
-        let containers = try ContainersService(
+        let containers = try await ContainersService(
             appRoot: appURL,
             pluginLoader: pluginLoader,
             containerSystemConfig: ContainerSystemConfig(),

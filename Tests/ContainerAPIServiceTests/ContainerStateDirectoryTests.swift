@@ -82,7 +82,7 @@ struct ContainerStateDirectoryTests {
 
     private func makeService(
         appRoot: FilePath, bootouts: Bootouts = Bootouts(), runtimePlugin: Bool = true, effects: ContainersService.HostEffects? = nil
-    ) throws -> ContainersService {
+    ) async throws -> ContainersService {
         let appURL = URL(fileURLWithPath: appRoot.string)
         let plugins = appURL.appendingPathComponent("plugins")
         try FileManager.default.createDirectory(
@@ -94,7 +94,7 @@ struct ContainerStateDirectoryTests {
             pluginDirectories: [plugins],
             pluginFactories: runtimePlugin ? [RuntimePluginFactory()] : []
         )
-        return try ContainersService(
+        return try await ContainersService(
             appRoot: appURL,
             pluginLoader: pluginLoader,
             containerSystemConfig: ContainerSystemConfig(),
@@ -176,7 +176,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "cfold", runtimeID: "cfold", bundleID: "cfold")
             let before = try contents(of: directory)
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             let error = await #expect(throws: ContainerizationError.self) {
                 // The init block and the root file system come from the test, so on the old code
@@ -203,7 +203,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             // Web's bundle names Web; the create of web overwrote only runtime-configuration.json.
             let directory = try writeContainer(appRoot: appRoot, directory: "Web", runtimeID: "web", bundleID: "Web")
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try await service.list().map(\.id) == ["Web"])
             // Start, stop and delete pass the shared-directory check; delete removes the directory.
@@ -222,7 +222,7 @@ struct ContainerStateDirectoryTests {
             // Both stored IDs agree; only the directory's spelling differs (a case-only rename, or
             // a container that was never started and has only its runtime configuration).
             let directory = try writeContainer(appRoot: appRoot, directory: "webdir", runtimeID: "WebDir", bundleID: started ? "WebDir" : nil)
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try await service.list().map(\.id) == ["WebDir"])
             try await service.delete(id: "WebDir", force: true)
@@ -235,7 +235,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "xdir", runtimeID: "ydir", bundleID: "ydir")
             let before = try contents(of: directory)
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try await service.list().map(\.id) == ["ydir"])
             let error = await #expect(throws: ContainerizationError.self) {
@@ -251,7 +251,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "cok", runtimeID: "cok", bundleID: "cok")
             let bootouts = Bootouts()
-            let service = try makeService(appRoot: appRoot, bootouts: bootouts)
+            let service = try await makeService(appRoot: appRoot, bootouts: bootouts)
 
             try await service.delete(id: "cok", force: true)
             #expect(!FileManager.default.fileExists(atPath: directory.path))
@@ -263,7 +263,7 @@ struct ContainerStateDirectoryTests {
     @Test("a container directory that an interrupted create left empty does not block the name; one with files does")
     func abandonedDirectoryIsReclaimedAtCreate() async throws {
         try await TemporaryStorage.withTempDir { appRoot in
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
             let containers = appRoot.appending("containers")
             try FileManager.default.createDirectory(atPath: containers.appending("cleft").string, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(atPath: containers.appending("cheld").string, withIntermediateDirectories: true)
@@ -290,7 +290,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "cplug", runtimeID: "cplug", bundleID: "cplug")
             let before = try contents(of: directory)
-            let service = try makeService(appRoot: appRoot, runtimePlugin: false)
+            let service = try await makeService(appRoot: appRoot, runtimePlugin: false)
 
             #expect(try contents(of: directory) == before)
             #expect(try await service.list().map(\.id) == ["cplug"])
@@ -311,7 +311,7 @@ struct ContainerStateDirectoryTests {
             try Data("{ not json".utf8).write(to: directory.appendingPathComponent("config.json"))
             try Data("data the container wrote".utf8).write(to: directory.appendingPathComponent("rootfs.ext4"))
             let before = try contents(of: directory)
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try contents(of: directory) == before)
             #expect(try await service.list().isEmpty)
@@ -322,7 +322,7 @@ struct ContainerStateDirectoryTests {
     func staleDeleteKeepsTheReplacement() async throws {
         try await TemporaryStorage.withTempDir { appRoot in
             _ = try writeContainer(appRoot: appRoot, directory: "w", runtimeID: "w", bundleID: "w")
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
             let options = ContainerCreateOptions(
                 autoRemove: false,
                 rootFsOverride: .block(format: "ext4", source: appRoot.appending("rootfs-override.ext4").string, destination: "/", options: []))
@@ -375,7 +375,7 @@ struct ContainerStateDirectoryTests {
                     }
                     return .block(format: "ext4", source: initBlock, destination: "/", options: ["ro"])
                 })
-            let service = try makeService(appRoot: appRoot, effects: effects)
+            let service = try await makeService(appRoot: appRoot, effects: effects)
             let options = ContainerCreateOptions(
                 autoRemove: false,
                 rootFsOverride: .block(format: "ext4", source: appRoot.appending("rootfs-override.ext4").string, destination: "/", options: []))
@@ -401,7 +401,7 @@ struct ContainerStateDirectoryTests {
             _ = try writeContainer(appRoot: appRoot, directory: "stored", runtimeID: "Web", bundleID: "Web")
             try FileManager.default.createSymbolicLink(
                 atPath: appRoot.appending("containers/Web").string, withDestinationPath: appRoot.appending("containers/stored").string)
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try await service.list().map(\.id) == ["Web"])
             try await service.delete(id: "Web", force: true)
@@ -412,7 +412,7 @@ struct ContainerStateDirectoryTests {
     func concurrentDeletesBothSucceed() async throws {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "twice", runtimeID: "twice", bundleID: "twice")
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             let (gate, open) = AsyncStream<Void>.makeStream()
             let holder = Task { try await service.withContainerList(logMetadata: [:]) { _ in for await _ in gate { break } } }
@@ -436,7 +436,7 @@ struct ContainerStateDirectoryTests {
     func staleDeleteKeepsACopiedReplacement() async throws {
         try await TemporaryStorage.withTempDir { appRoot in
             _ = try writeContainer(appRoot: appRoot, directory: "w2", runtimeID: "w2", bundleID: "w2")
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
             // The replacement's configuration is the original's, creationDate included.
             let copied = try #require(try await service.list().first?.configuration)
             let options = ContainerCreateOptions(
@@ -494,7 +494,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             let directory = try writeContainer(appRoot: appRoot, directory: "Web", runtimeID: "web", bundleID: "Web")
             let removals = Removals()
-            let service = try makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
+            let service = try await makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
 
             try await service.delete(id: "Web", force: true)
             #expect(removals.all == ["runtime-configuration.json", "Web"])
@@ -508,7 +508,7 @@ struct ContainerStateDirectoryTests {
             let directory = try writeContainer(appRoot: appRoot, directory: "Web", runtimeID: "web", bundleID: "Web")
             let before = try contents(of: directory)
             let removals = Removals(failing: ["runtime-configuration.json"])
-            let service = try makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
+            let service = try await makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
 
             await #expect(throws: ContainerizationError.self) {
                 try await service.delete(id: "Web", force: true)
@@ -527,7 +527,7 @@ struct ContainerStateDirectoryTests {
             let directory = try writeContainer(appRoot: appRoot, directory: "Web", runtimeID: "web", bundleID: "Web")
             try FileManager.default.removeItem(at: directory.appendingPathComponent("runtime-configuration.json"))
             try FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
-            let service = try makeService(appRoot: appRoot)
+            let service = try await makeService(appRoot: appRoot)
 
             #expect(try await service.list().isEmpty)
             #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("rootfs.ext4").path))
@@ -539,7 +539,7 @@ struct ContainerStateDirectoryTests {
         try await TemporaryStorage.withTempDir { appRoot in
             _ = try writeContainer(appRoot: appRoot, directory: "plain", runtimeID: "plain", bundleID: "plain")
             let removals = Removals()
-            let service = try makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
+            let service = try await makeService(appRoot: appRoot, effects: effects(appRoot: appRoot, removals: removals))
 
             try await service.delete(id: "plain", force: true)
             #expect(removals.all == ["plain"])

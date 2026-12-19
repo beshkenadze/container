@@ -1,16 +1,17 @@
-Apple container 1.7.1 with commands to start and stop Kubernetes clusters.
+Apple Container 1.8.0 with the ContainerStack fork's Kubernetes commands and storage fixes.
 
-Cluster start and stop:
+### Kubernetes
 
-- Use `container cluster stop` to stop a cluster. Use `container cluster start` to start it again.
-- These commands come from an open upstream pull request. Their behavior can change before upstream merges it.
-- You cannot restart a multi-node cluster that you created before this release.
-- If a start is interrupted, the cluster can show `running` while the pod network does not work. To recover, run `container cluster stop`, then `container cluster start`.
-- Each stop ends with a forced kill. The runtime then unmounts the data disk.
-- This release fixes a bug in cluster exec that closed the same file descriptors twice in clusters with two or more workers.
+- Use `container cluster stop` and `container cluster start` to stop and resume a cluster. A stop ends with a forced kill, followed by a disk unmount. Nodes created with `--rm` are removed.
+- Multi-node clusters created before 1.7.1-bshk.3 may lack a stable control-plane endpoint. Back up their data before stopping them.
+- Node setup checks for existing firewall rules and falls back to legacy iptables when needed. A restart reapplies the network settings without repeating the initial containerd setup.
+- The package includes `cluster-shim` for `--shared-image-store`. The plugin writes kubeconfig files with owner-only permissions.
+- If an interrupted start leaves a cluster running without pod networking, stop and start the cluster again.
 
-Shared image store:
+### Storage and runtime
 
-- The installer now includes `cluster-shim`, so `container cluster create --shared-image-store` works.
+- New named volumes use ordered journaling by default. Existing volumes keep their current format.
+- The fork retains its checks for names that differ only in case. An unreadable container directory is kept for recovery.
+- Runtime plugins can release resources during container deletion and cleanup of disposable containers.
 
-`container --version` shows `1.7.1`.
+`container --version` reports `1.8.0`.

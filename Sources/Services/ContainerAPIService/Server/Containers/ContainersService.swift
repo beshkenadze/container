@@ -113,7 +113,7 @@ public actor ContainersService {
         log: Logger,
         debugHelpers: Bool = false,
         hostEffects: HostEffects = .live
-    ) throws {
+    ) async throws {
         let containerRoot = appRoot.appendingPathComponent("containers")
         try PathUtils.createDirectoryExcludingFromBackup(containerRoot)
         self.exitMonitor = ExitMonitor(log: log)
@@ -125,14 +125,14 @@ public actor ContainersService {
         self.debugHelpers = debugHelpers
         self.hostEffects = hostEffects
         self.runtimePlugins = pluginLoader.findPlugins().filter { $0.hasType(.runtime) }
-        self.containers = try Self.loadAtBoot(root: containerRoot, loader: pluginLoader, log: log, hostEffects: hostEffects)
+        self.containers = try await Self.loadAtBoot(root: containerRoot, loader: pluginLoader, log: log, hostEffects: hostEffects)
     }
 
     public func setNetworksService(_ service: NetworksService) async {
         self.networksService = service
     }
 
-    static func loadAtBoot(root: URL, loader: PluginLoader, log: Logger, hostEffects: HostEffects) throws -> [String: ContainerState] {
+    static func loadAtBoot(root: URL, loader: PluginLoader, log: Logger, hostEffects: HostEffects) async throws -> [String: ContainerState] {
         var directories = try FileManager.default.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: [.isDirectoryKey]
@@ -167,6 +167,7 @@ public actor ContainersService {
                         "the container directory also holds the runtime configuration of another container, written by a create under a folded name; that container is not loaded (it has no data of its own)",
                         metadata: ["path": "\(dir.path)", "id": "\(config.id)", "ignored": "\(ignored)"])
                 }
+                let plugin = runtimePlugins.first { $0.name == config.runtimeHandler }
                 if options?.autoRemove ?? false {
                     log.info(
                         "reap auto-remove container",
@@ -190,6 +191,10 @@ public actor ContainersService {
                         )
                     }
 
+                    if let plugin {
+                        await RuntimeCleanupHook.run(plugin: plugin, root: dir, id: config.id, log: log)
+                    }
+
                     let bundle = ContainerResource.Bundle(path: dir)
                     try? bundle.delete()
                     continue
@@ -206,7 +211,7 @@ public actor ContainersService {
                 results[config.id] = state
                 // The container stays listed without its runtime plugin; its start reports the
                 // missing plugin. Its directory holds its root file system and must not go.
-                if runtimePlugins.first(where: { $0.name == config.runtimeHandler }) == nil {
+                if plugin == nil {
                     log.warning(
                         "container loaded without its runtime plugin",
                         metadata: [
@@ -1236,6 +1241,7 @@ public actor ContainersService {
         // Only try to deregister service if we have a valid config
         // TODO: Change this so we don't have to reread the config
         // possibly store the container ID to service label mapping
+        let plugin = config.flatMap { config in self.runtimePlugins.first { $0.name == config.runtimeHandler } }
         if let config = config {
             let label = Self.fullLaunchdServiceLabel(
                 runtimeName: config.runtimeHandler,
@@ -1259,6 +1265,12 @@ public actor ContainersService {
                     message: "cannot delete container \(id): the runtime configuration of another container in its directory could not be removed first: \(error)"
                 )
             }
+        }
+
+        if let plugin {
+            await RuntimeCleanupHook.run(plugin: plugin, root: path, id: id, log: self.log)
+        } else if let config {
+            self.log.warning("no runtime plugin for container; skipping cleanup hook", metadata: ["id": "\(id)", "runtime": "\(config.runtimeHandler)"])
         }
 
         // Always try to delete the bundle directory, even if it's incomplete
