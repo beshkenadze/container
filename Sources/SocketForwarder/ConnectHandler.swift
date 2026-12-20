@@ -68,7 +68,15 @@ extension ConnectHandler {
                     self.log?.trace("backend - connected")
                     self.glue(channel, context: context)
                 case .failure(let error):
-                    self.log?.error("backend - connect failed: \(error)")
+                    if BackendConnectFailure.isHostUnreachable(error), let log = self.log {
+                        let server = self.serverAddress
+                        Task {
+                            let denied = await BackendConnectFailure.localNetworkDenied(server: server)
+                            log.error("\(BackendConnectFailure.message(for: error, server: server, localNetworkDenied: denied))")
+                        }
+                    } else {
+                        self.log?.error("backend - connect failed: \(error)")
+                    }
                     context.close(promise: nil)
                     context.fireErrorCaught(error)
                 }
