@@ -189,11 +189,13 @@ final public class ContainerDNSConfig: Codable, Sendable {
 }
 
 final public class VminitConfig: Codable, Sendable {
+    public static let publicRepository = "ghcr.io/apple/containerization/vminit"
+
     public static var defaultImage: String {
         let tag = String(cString: get_swift_containerization_version())
         return tag == "latest"
             ? "vminit:latest"
-            : "ghcr.io/apple/containerization/vminit:\(tag)"
+            : "\(publicRepository):\(tag)"
     }
 
     public let image: String

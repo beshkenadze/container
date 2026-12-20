@@ -31,6 +31,7 @@ public actor ImagesService {
     private let contentStore: ContentStore
     private let imageStore: ImageStore
     private let snapshotStore: SnapshotStore
+    private let authenticator = RegistryAuthenticator()
 
     public init(
         contentStore: ContentStore,
@@ -103,7 +104,7 @@ public actor ImagesService {
             )
         }
 
-        let img = try await Self.withAuthentication(ref: reference) { auth in
+        let img = try await self.authenticator.withAuthentication(ref: reference, anonymousFirst: true) { auth in
             try await self.imageStore.pull(
                 reference: reference, platform: platform, insecure: insecure, auth: auth, progress: ContainerizationProgressAdapter.handler(from: progressUpdate),
                 maxConcurrentDownloads: maxConcurrentDownloads)
@@ -123,7 +124,7 @@ public actor ImagesService {
             ]
         )
 
-        let platforms = try await Self.withAuthentication(ref: reference) { auth in
+        let platforms = try await self.authenticator.withAuthentication(ref: reference, anonymousFirst: true) { auth in
             try await self.imageStore.platforms(reference: reference, insecure: insecure, auth: auth)
         }
         guard let platforms else {
@@ -153,7 +154,7 @@ public actor ImagesService {
             )
         }
 
-        try await Self.withAuthentication(ref: reference) { auth in
+        try await self.authenticator.withAuthentication(ref: reference) { auth in
             try await self.imageStore.push(
                 reference: reference, platform: platform, insecure: insecure, auth: auth, progress: ContainerizationProgressAdapter.handler(from: progressUpdate))
         }
@@ -426,55 +427,7 @@ extension ImagesService {
     }
 }
 
-// MARK: Static Methods
-
 extension ImagesService {
-    private static func withAuthentication<T>(
-        ref: String, _ body: @Sendable @escaping (_ auth: Authentication?) async throws -> T?
-    ) async throws -> T? {
-        var authentication: Authentication?
-        let ref = try Reference.parse(ref)
-        guard let host = ref.resolvedDomain else {
-            throw ContainerizationError(.invalidArgument, message: "no host specified in image reference: \(ref)")
-        }
-        authentication = Self.authenticationFromEnv(host: host)
-        if let authentication {
-            return try await body(authentication)
-        }
-        let keychain = KeychainHelper(securityDomain: Constants.keychainID)
-        do {
-            authentication = try keychain.lookup(hostname: host)
-        } catch let err as KeychainHelper.Error {
-            guard case .keyNotFound = err else {
-                throw ContainerizationError(.internalError, message: "error querying keychain for \(host)", cause: err)
-            }
-        }
-        do {
-            return try await body(authentication)
-        } catch let err as RegistryClient.Error {
-            guard case .invalidStatus(_, let status, _) = err else {
-                throw err
-            }
-            guard status == .unauthorized || status == .forbidden else {
-                throw err
-            }
-            guard authentication != nil else {
-                throw ContainerizationError(.internalError, message: "\(String(describing: err)), no credentials found for host \(host)")
-            }
-            throw err
-        }
-    }
-
-    private static func authenticationFromEnv(host: String) -> Authentication? {
-        let env = ProcessInfo.processInfo.environment
-        guard env["CONTAINER_REGISTRY_HOST"] == host else {
-            return nil
-        }
-        guard let user = env["CONTAINER_REGISTRY_USER"], let password = env["CONTAINER_REGISTRY_TOKEN"] else {
-            return nil
-        }
-        return BasicAuthentication(username: user, password: password)
-    }
 }
 
 extension ImageDescription {

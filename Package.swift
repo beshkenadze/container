@@ -201,6 +201,15 @@ let package = Package(
                 "ContainerXPC",
             ]
         ),
+        .testTarget(
+            name: "ContainerImagesServiceTests",
+            dependencies: [
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "ContainerizationOCI", package: "containerization"),
+                "ContainerImagesService",
+                "ContainerPersistence",
+            ]
+        ),
         .target(
             name: "ContainerCluster",
             dependencies: [
