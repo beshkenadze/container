@@ -13,5 +13,7 @@ Apple Container 1.8.0 with the ContainerStack fork's Kubernetes commands and sto
 - New named volumes use ordered journaling by default. Existing volumes keep their current format.
 - The fork retains its checks for names that differ only in case. An unreadable container directory is kept for recovery.
 - Runtime plugins can release resources during container deletion and cleanup of disposable containers.
+- The public `vminit` image is fetched anonymously first unless explicit registry credentials are supplied. If a Keychain lookup is needed, the request stops waiting after 60 seconds and reports the registry host.
+- When macOS reports a Local Network denial, the runtime log identifies it as the reason a published port could not reach its container.
 
 `container --version` reports `1.8.0`.
